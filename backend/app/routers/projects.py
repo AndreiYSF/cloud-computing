@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_accessible_project, get_current_user, is_project_member, require_admin
 from app.models import Project, ProjectMember, Task, User
 from app.schemas import ProjectCreate, ProjectOut, ProjectUpdate, UserOut
+from app.services.notifications import Notifier, get_notifier
+from app.services.task_events import cancel_reminder
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -54,7 +56,10 @@ def delete_project(
     project: Project = Depends(get_accessible_project),
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    notifier: Notifier = Depends(get_notifier),
 ) -> Response:
+    for task in project.tasks:
+        cancel_reminder(task, notifier)
     db.delete(project)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -96,16 +101,16 @@ def remove_member(
     project: Project = Depends(get_accessible_project),
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    notifier: Notifier = Depends(get_notifier),
 ) -> Response:
     membership = db.get(ProjectMember, (project.id, user_id))
     if membership is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User is not a member")
     # Tasks cannot stay assigned to someone who no longer sees the project
-    db.execute(
-        update(Task)
-        .where(Task.project_id == project.id, Task.assignee_id == user_id)
-        .values(assignee_id=None)
-    )
+    assigned = db.scalars(select(Task).where(Task.project_id == project.id, Task.assignee_id == user_id))
+    for task in assigned:
+        cancel_reminder(task, notifier)
+        task.assignee_id = None
     db.delete(membership)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

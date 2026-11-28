@@ -22,7 +22,9 @@ def _to_naive_utc(value: datetime) -> datetime:
 UtcDatetime = Annotated[
     datetime,
     AfterValidator(_to_naive_utc),
-    PlainSerializer(lambda v: v.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")),
+    PlainSerializer(
+        lambda v: v.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z"), when_used="json"
+    ),
 ]
 
 RoleName = Literal["admin", "member"]
@@ -156,3 +158,4 @@ class CommentOut(ORMModel):
     author: UserBrief
     body: str
     created_at: UtcDatetime
+

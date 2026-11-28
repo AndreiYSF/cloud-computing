@@ -13,7 +13,7 @@ from app.deps import (
 from app.models import Project, Task, User
 from app.schemas import PriorityName, StatusName, TaskCreate, TaskOut, TaskUpdate
 from app.services.notifications import Notifier, get_notifier
-from app.services.task_events import TaskSnapshot, on_task_saved
+from app.services.task_events import TaskSnapshot, cancel_reminder, on_task_saved
 
 router = APIRouter(tags=["tasks"])
 
@@ -70,7 +70,7 @@ def create_task(
     db.add(task)
     db.commit()
     db.refresh(task)
-    on_task_saved(task, TaskSnapshot.of(None), notifier)
+    on_task_saved(db, task, TaskSnapshot.of(None), notifier)
     return task
 
 
@@ -111,7 +111,7 @@ def update_task(
         setattr(task, field, value)
     db.commit()
     db.refresh(task)
-    on_task_saved(task, before, notifier)
+    on_task_saved(db, task, before, notifier)
     return task
 
 
@@ -120,7 +120,9 @@ def delete_task(
     task: Task = Depends(get_accessible_task),
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    notifier: Notifier = Depends(get_notifier),
 ) -> Response:
+    cancel_reminder(task, notifier)
     db.delete(task)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
