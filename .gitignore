@@ -1,0 +1,27 @@
+# Editor
+.vscode/
+.idea/
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.local.json
+local.settings.json
+
+# Azure
+.azure/
+.python_packages/
+infra/*.json

@@ -80,7 +80,7 @@ Proiect pentru cursul de Cloud Computing (FMI). O aplicație web de gestionare a
 4. **Notificare la asignare:** API-ul publică un mesaj `TaskAssigned` în Service Bus, iar Function-ul îl consumă și trimite email prin ACS.
 5. **Reminder deadline:** la crearea sau modificarea unui task, API-ul programează un mesaj Service Bus (*scheduled message*) pentru `deadline − 24h`. `sequence_number`-ul se salvează în DB, ca mesajul să poată fi anulat dacă task-ul e finalizat sau deadline-ul se schimbă.
 
-**De ce Function-ul nu e în VNet:** mesajul conține deja tot ce trebuie pentru email (destinatar, titlu task, link). Function-ul nu accesează DB-ul, deci poate rula pe planul Consumption (gratuit), fără integrare VNet.
+**De ce Function-ul nu e în VNet:** mesajul conține deja tot ce trebuie pentru email (destinatar, titlu task, link). Function-ul nu accesează DB-ul, deci poate rula pe planul Flex Consumption (practic gratuit la volumul ăsta), fără integrare VNet.
 
 ---
 
@@ -109,9 +109,9 @@ Toate resursele stau într-un **singur resource group** (`rg-taskflow-dev`), ca 
 | Azure SQL Database | **Serverless**, General Purpose, auto-pause 1h | Date relaționale |
 | Private Endpoint + Private DNS Zone | — | Acces privat la SQL |
 | Virtual Network | 2 subnet-uri: `snet-app` (delegat App Service), `snet-pe` | Izolare rețea |
-| Storage Account | Standard LRS, acces public blocat | Atașamente + storage-ul Function-ului |
+| Storage Account | Standard LRS, acces anonim dezactivat, acces doar cu RBAC / SAS | Atașamente + storage-ul Function-ului |
 | Service Bus Namespace | **Basic** (queue + scheduled messages) | Coada `notifications` |
-| Function App | **Consumption** | Consumator notificări |
+| Function App | **Flex Consumption** (Linux Consumption e în retragere) | Consumator notificări |
 | Communication Services + Email Service | Pay-as-you-go | Trimitere email |
 | Key Vault | Standard, RBAC | Secrete (ex. connection string ACS) |
 | Static Web App | **Free** | Frontend |
@@ -124,7 +124,7 @@ Toate resursele stau într-un **singur resource group** (`rg-taskflow-dev`), ca 
 
 ## 6. Securitate
 
-- **Rețea:** SQL are `publicNetworkAccess = Disabled` și e accesibil doar prin Private Endpoint din VNet. Storage-ul are acces public la blob-uri dezactivat.
+- **Rețea:** SQL are `publicNetworkAccess = Disabled` și e accesibil doar prin Private Endpoint din VNet. Storage-ul are accesul anonim dezactivat (`allowBlobPublicAccess = false`). Rețeaua publică rămâne permisă, pentru că Function-ul (fără VNet) și browser-ul (download prin SAS) trebuie să ajungă la el, dar orice acces cere RBAC sau un SAS valid.
 - **Identitate în loc de parole:** API-ul și Function-ul folosesc Managed Identity, cu RBAC pe Service Bus (`Data Sender` / `Data Receiver`), Storage (`Blob Data Contributor`) și Key Vault (`Secrets User`). Pe SQL, identitatea e creată ca user Entra cu drepturi minime (`db_datareader`, `db_datawriter`).
 - **SQL:** doar autentificare Entra (`azureADOnlyAuthentication = true`), fără user SQL cu parolă.
 - **Atașamente:** descărcarea se face prin **SAS cu durată scurtă** (user delegation SAS), generat de API doar după verificarea dreptului de acces.
@@ -149,7 +149,7 @@ Comment       (id, task_id → Task, author_id → User, body, created_at)
 Attachment    (id, task_id → Task, blob_name, file_name, size, uploaded_by, created_at)
 ```
 
-User-ul e creat sau actualizat automat la primul request autentificat (din claim-urile `oid`, `email`, `name`).
+User-ul e creat sau actualizat automat la primul request autentificat (din claim-urile `oid`, `email`, `name`). Claim-ul `email` e configurat ca optional claim în app registration, cu fallback pe `preferred_username`. Un Admin poate adăuga într-un proiect doar utilizatori care s-au logat cel puțin o dată (căutați după nume sau email).
 
 ---
 
@@ -158,6 +158,7 @@ User-ul e creat sau actualizat automat la primul request autentificat (din claim
 | Metodă | Endpoint | Acces |
 |---|---|---|
 | GET | `/me` | autentificat |
+| GET | `/users?search=` | Admin |
 | GET | `/projects` | Member (doar ale lui) / Admin (toate) |
 | POST | `/projects` | Admin |
 | PATCH / DELETE | `/projects/{id}` | Admin |
@@ -192,7 +193,7 @@ Coada: `notifications`
 ```
 
 - `TaskAssigned`: trimis imediat la asignare sau re-asignare
-- `DeadlineReminder`: programat (`scheduled_enqueue_time`) la `deadline − 24h`, anulat la `Done` sau la schimbarea deadline-ului
+- `DeadlineReminder`: programat (`scheduled_enqueue_time`) la `deadline − 24h`, anulat și reprogramat la `Done`, la schimbarea deadline-ului sau la re-asignare. Dacă deadline-ul e la mai puțin de 24h în momentul programării, reminder-ul nu se mai trimite (email-ul `TaskAssigned` conține deja deadline-ul).
 - După 10 încercări eșuate, mesajele ajung în **dead-letter queue**, inspectabilă pentru debugging
 
 ---
@@ -250,10 +251,11 @@ cloud computing/
 **Ce face `deploy.sh`:**
 1. `az group create` pentru resource group
 2. `az deployment group create` cu `infra/main.bicep`
-3. Creează user-ul SQL pentru Managed Identity (`CREATE USER ... FROM EXTERNAL PROVIDER`), cu acces public temporar sau dintr-un runner din VNet
-4. Rulează migrările Alembic
-5. Deploy backend (`az webapp deploy`), Function (`func azure functionapp publish`) și frontend (SWA CLI)
-6. Afișează URL-urile finale
+3. Creează user-ul SQL pentru Managed Identity (`CREATE USER ... FROM EXTERNAL PROVIDER`): deschide temporar accesul public doar pentru IP-ul propriu, rulează scriptul SQL, apoi închide accesul la loc
+4. Deploy backend (`az webapp deploy`). Migrările Alembic rulează la pornirea App Service-ului, care e deja în VNet și vede DB-ul privat
+5. Deploy Function (`func azure functionapp publish`) și frontend (SWA CLI)
+6. Actualizează redirect URI-ul din app registration-ul SPA și CORS-ul API-ului cu noul hostname al Static Web App (se schimbă la fiecare redeploy)
+7. Afișează URL-urile finale
 
 **Ce face `teardown.sh`:** `az group delete --name rg-taskflow-dev --yes`, plus purge la Key Vault (soft-delete), ca numele să poată fi refolosit.
 
@@ -266,7 +268,7 @@ cloud computing/
 | App Service B1 | ~13 $/lună (se plătește pe oră) |
 | Private Endpoint | ~7 $/lună + trafic |
 | SQL Serverless (auto-pause) | câțiva $, doar cât rulează |
-| Service Bus Basic, Functions Consumption, SWA Free, Key Vault | ~0 la volumul ăsta |
+| Service Bus Basic, Functions Flex Consumption, SWA Free, Key Vault | ~0 la volumul ăsta |
 | ACS Email | cenți |
 
 Prețurile sunt orientative și trebuie verificate în Azure Pricing Calculator.
@@ -280,17 +282,32 @@ Prețurile sunt orientative și trebuie verificate în Azure Pricing Calculator.
 
 ## 13. Plan de lucru (noiembrie 2026 – ianuarie 2027)
 
-| Iterație | Perioadă | Livrabil |
-|---|---|---|
-| **0. Setup** | 16–22 nov | Repo, Entra app registrations + roluri, budget alert, schelet Bicep (RG + App Service) |
-| **1. API + DB local** | 23–29 nov | FastAPI + SQLAlchemy + Alembic local (SQL în Docker), CRUD proiecte/task-uri, validare JWT |
-| **2. Cloud core** | 30 nov – 6 dec | Bicep: VNet, SQL privat + Private Endpoint, App Service cu VNet integration, Managed Identity. API rulând în cloud. |
-| **3. Frontend + auth** | 7–13 dec | React + MSAL, login, liste/filtre, roluri vizibile în UI, Static Web App deploy |
-| **4. Coadă + email** | 14–20 dec | Service Bus, Function, ACS Email, mesaje `TaskAssigned` + remindere programate |
-| **5. Atașamente + hardening** | 4–10 ian | Blob + SAS, Key Vault, App Insights, CORS, dead-letter |
-| **6. Finalizare** | 11–17 ian | `deploy.sh` testat end-to-end de la zero, README final, diagramă, demo |
+Lucrul e împărțit în task-uri numerotate. Fiecare task se încheie cu un commit (`task N`) și push. Fiecare iterație care a creat resurse în Azure se încheie cu `teardown.sh`.
 
-Fiecare iterație se încheie cu `teardown.sh`.
+**Obligatoriu** = acoperă cerințele cursului. **Extra** = se face dacă rămâne timp.
+
+| Task | Iterație | Conținut | |
+|---|---|---|---|
+| 1 | 0. Setup | README actualizat cu deciziile de design și lista de task-uri, `.gitignore` | Obligatoriu |
+| 2 | 0. Setup | `scripts/setup-entra.sh`: app registrations API + SPA, app roles `Admin` / `Member`, scope `access_as_user`, optional claim `email` | Obligatoriu |
+| 3 | 0. Setup | Schelet Bicep (`main.bicep`, parametri, monitoring, managed identity) + `deploy.sh` / `teardown.sh` minimale | Obligatoriu |
+| 4 | 1. API local | Schelet backend FastAPI: config, `/health`, `docker-compose` cu SQL Server local | Obligatoriu |
+| 5 | 1. API local | Modele SQLAlchemy + prima migrare Alembic | Obligatoriu |
+| 6 | 1. API local | Validare JWT (JWKS Entra), upsert user, dependențe pentru roluri, `/me`, `/users` | Obligatoriu |
+| 7 | 1. API local | CRUD proiecte + membri, cu autorizare pe rol și resursă | Obligatoriu |
+| 8 | 1. API local | CRUD task-uri + filtre, assignee poate schimba doar statusul | Obligatoriu |
+| 9 | 1. API local | Comentarii | Extra |
+| 10 | 2. Cloud core | Bicep: VNet + subnet-uri, SQL serverless privat, Private Endpoint + Private DNS | Obligatoriu |
+| 11 | 2. Cloud core | Bicep: App Service + VNet integration + MI. `deploy.sh`: user SQL pentru MI, deploy backend, migrări la startup | Obligatoriu |
+| 12 | 3. Frontend | Schelet React + Vite + TS + MSAL: login, `/me`, rol afișat | Obligatoriu |
+| 13 | 3. Frontend | UI proiecte, membri, task-uri, filtre, schimbare status | Obligatoriu |
+| 14 | 3. Frontend | Bicep Static Web App + deploy frontend + actualizare redirect URI și CORS în `deploy.sh` | Obligatoriu |
+| 15 | 4. Coadă | Bicep Service Bus + publicare `TaskAssigned` din API | Obligatoriu |
+| 16 | 4. Coadă | Bicep Function + ACS Email, Function care trimite email-ul | Obligatoriu |
+| 17 | 4. Coadă | Remindere programate (`DeadlineReminder`) cu anulare | Extra |
+| 18 | 5. Hardening | Storage + atașamente (upload prin API, download prin user delegation SAS) | Extra |
+| 19 | 5. Hardening | Key Vault, App Insights în API și Function, CORS strict, dead-letter | Obligatoriu |
+| 20 | 6. Finalizare | `deploy.sh` testat de la zero, verificare SQL inaccesibil din internet, README final, diagramă | Obligatoriu |
 
 ---
 
@@ -299,7 +316,8 @@ Fiecare iterație se încheie cu `teardown.sh`.
 | Risc | Mitigare |
 |---|---|
 | Tenant-ul universității nu permite app registrations / app roles | Folosesc tenant-ul propriu (Default Directory al abonamentului) |
-| Crearea user-ului SQL pentru MI cere acces la DB, dar DB-ul e privat | Acces public deschis temporar pe IP-ul propriu în `deploy.sh`, apoi închis, sau script rulat din VNet |
+| Crearea user-ului SQL pentru MI cere acces la DB, dar DB-ul e privat | Acces public deschis temporar doar pe IP-ul propriu în `deploy.sh`, apoi închis. Migrările rulează din App Service, deci nu au nevoie de acces public |
+| Abonamentul Azure for Students permite doar anumite regiuni | Regiunea e parametru în `main.bicepparam`. Se verifică la primul deploy ce regiune e permisă |
 | Private Endpoint + DNS greu de depanat | Fallback temporar: firewall SQL permis doar din subnet-ul App Service (service endpoint) |
 | Domeniul de email ACS are limite de trimitere | Domeniu gestionat Azure e suficient pentru demo |
 | Se consumă creditul | Teardown disciplinat + budget alert + SQL serverless cu auto-pause |
