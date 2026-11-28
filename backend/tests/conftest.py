@@ -73,3 +73,12 @@ def notifier(client):
     fake = LoggingNotifier()
     client.app.dependency_overrides[get_notifier] = lambda: fake
     return fake
+
+
+@pytest.fixture
+def storage(client, tmp_path):
+    from app.services.storage import LocalStorage, get_storage
+
+    local = LocalStorage(str(tmp_path / "uploads"), "test-secret")
+    client.app.dependency_overrides[get_storage] = lambda: local
+    return local

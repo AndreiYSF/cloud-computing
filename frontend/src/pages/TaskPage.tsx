@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Comment, Project, Task, TaskStatus, UserBrief } from '../api'
 import { useAuth } from '../auth'
+import Attachments from '../components/Attachments'
 import TaskForm from '../components/TaskForm'
 import type { TaskFormValues } from '../components/TaskForm'
 import { PRIORITY_LABEL, STATUS_LABEL, formatDateTime, isOverdue } from '../format'
@@ -96,6 +97,7 @@ export default function TaskPage() {
               </>
             )}
           </section>
+          <Attachments taskId={task.id} user={user} />
           <Comments taskId={task.id} />
         </div>
 

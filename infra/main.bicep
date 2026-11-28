@@ -124,6 +124,8 @@ module appService 'modules/appservice.bicep' = {
     extraAppSettings: {
       SERVICEBUS_NAMESPACE: serviceBus.outputs.fullyQualifiedNamespace
       SERVICEBUS_QUEUE: serviceBus.outputs.queueName
+      STORAGE_ACCOUNT: storage.outputs.name
+      STORAGE_CONTAINER: storage.outputs.attachmentsContainer
     }
   }
 }

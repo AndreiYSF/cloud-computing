@@ -159,3 +159,19 @@ class CommentOut(ORMModel):
     body: str
     created_at: UtcDatetime
 
+
+# ---------- attachments ----------
+
+
+class AttachmentOut(ORMModel):
+    id: int
+    task_id: int
+    file_name: str
+    content_type: str
+    size: int
+    uploader: UserBrief
+    created_at: UtcDatetime
+
+
+class DownloadLink(BaseModel):
+    url: str

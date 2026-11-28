@@ -11,8 +11,10 @@ from app.deps import (
     require_admin,
 )
 from app.models import Project, Task, User
+from app.routers.attachments import delete_blobs
 from app.schemas import PriorityName, StatusName, TaskCreate, TaskOut, TaskUpdate
 from app.services.notifications import Notifier, get_notifier
+from app.services.storage import AttachmentStorage, get_storage
 from app.services.task_events import TaskSnapshot, cancel_reminder, on_task_saved
 
 router = APIRouter(tags=["tasks"])
@@ -121,8 +123,10 @@ def delete_task(
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
     notifier: Notifier = Depends(get_notifier),
+    storage: AttachmentStorage = Depends(get_storage),
 ) -> Response:
     cancel_reminder(task, notifier)
+    delete_blobs(task.attachments, storage)
     db.delete(task)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -6,7 +6,9 @@ from app.db import get_db
 from app.deps import get_accessible_project, get_current_user, is_project_member, require_admin
 from app.models import Project, ProjectMember, Task, User
 from app.schemas import ProjectCreate, ProjectOut, ProjectUpdate, UserOut
+from app.routers.attachments import delete_blobs
 from app.services.notifications import Notifier, get_notifier
+from app.services.storage import AttachmentStorage, get_storage
 from app.services.task_events import cancel_reminder
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -57,9 +59,11 @@ def delete_project(
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
     notifier: Notifier = Depends(get_notifier),
+    storage: AttachmentStorage = Depends(get_storage),
 ) -> Response:
     for task in project.tasks:
         cancel_reminder(task, notifier)
+        delete_blobs(task.attachments, storage)
     db.delete(project)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
