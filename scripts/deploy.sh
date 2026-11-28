@@ -93,9 +93,16 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 echo "SQL public access disabled again."
 
 # ---------------------------------------------------------------- web app (API + frontend)
-log "Packaging backend"
-(cd "$ROOT/backend" && zip -qr "$BUILD_DIR/backend.zip" . \
-  -x ".venv/*" "tests/*" "*__pycache__*" "*.db" "uploads/*" ".env" ".pytest_cache/*")
+log "Building frontend"
+(cd "$ROOT/frontend" && npm ci --silent && npm run build --silent)
+
+log "Packaging backend + frontend"
+mkdir -p "$BUILD_DIR/app"
+rsync -a "$ROOT/backend/" "$BUILD_DIR/app/" \
+  --exclude ".venv" --exclude "tests" --exclude "__pycache__" --exclude "*.db" \
+  --exclude "uploads" --exclude ".env" --exclude ".pytest_cache" --exclude "static"
+cp -R "$ROOT/frontend/dist" "$BUILD_DIR/app/static"
+(cd "$BUILD_DIR/app" && zip -qr "$BUILD_DIR/backend.zip" .)
 
 log "Deploying backend to $WEB_APP (remote build, a few minutes)"
 az webapp deploy -g "$RG" -n "$WEB_APP" --src-path "$BUILD_DIR/backend.zip" --type zip --async false -o none
