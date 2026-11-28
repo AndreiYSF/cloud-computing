@@ -24,3 +24,41 @@ def client(db_session):
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_session
     return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    from app.routers.auth import login_limiter
+
+    login_limiter._failures.clear()
+
+
+@pytest.fixture
+def register(client):
+    """Registers a user and returns (user json, auth headers)."""
+
+    def _register(email: str, name: str | None = None, password: str = "parola-sigura-1"):
+        response = client.post(
+            "/api/auth/register",
+            json={"email": email, "display_name": name or email.split("@")[0], "password": password},
+        )
+        assert response.status_code == 201, response.text
+        data = response.json()
+        return data["user"], {"Authorization": f"Bearer {data['access_token']}"}
+
+    return _register
+
+
+@pytest.fixture
+def admin(register):
+    return register("admin@example.com", "Admin")
+
+
+@pytest.fixture
+def member(admin, register):
+    return register("ana@example.com", "Ana")
+
+
+@pytest.fixture
+def other_member(admin, register):
+    return register("bogdan@example.com", "Bogdan")
