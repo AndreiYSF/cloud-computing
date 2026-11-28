@@ -27,6 +27,13 @@ az account show --query "{subscription:name, user:user.name}" -o table
 DEPLOYER_ID="$(az ad signed-in-user show --query id -o tsv)"
 DEPLOYER_LOGIN="$(az ad signed-in-user show --query userPrincipalName -o tsv)"
 
+log "Registering resource providers (no-op if already registered)"
+for ns in Microsoft.Web Microsoft.Sql Microsoft.Network Microsoft.KeyVault Microsoft.ServiceBus \
+          Microsoft.Storage Microsoft.Communication Microsoft.Insights Microsoft.OperationalInsights \
+          Microsoft.ManagedIdentity; do
+  az provider register --namespace "$ns" -o none
+done
+
 log "Creating resource group $RG in $LOCATION"
 az group create --name "$RG" --location "$LOCATION" -o none
 
@@ -52,6 +59,7 @@ IDENTITY_NAME="$(out identityName)"
 IDENTITY_PRINCIPAL_ID="$(out identityPrincipalId)"
 WEB_APP="$(out webAppName)"
 WEB_URL="$(out webAppUrl)"
+FUNC_APP="$(out functionAppName)"
 
 # ---------------------------------------------------------------- secrets
 log "Storing secrets in Key Vault $KV_NAME"
@@ -115,6 +123,13 @@ else
   echo "API did not become healthy; check: az webapp log tail -g $RG -n $WEB_APP" >&2
   exit 1
 fi
+
+# ---------------------------------------------------------------- function (email notifications)
+log "Deploying Function $FUNC_APP (remote build)"
+(cd "$ROOT/functions" && zip -qr "$BUILD_DIR/functions.zip" . -x ".venv/*" "tests/*" "*__pycache__*" "pytest.ini" "local.settings.json")
+retry 3 30 az functionapp deployment source config-zip -g "$RG" -n "$FUNC_APP" \
+  --src "$BUILD_DIR/functions.zip" --build-remote true -o none \
+  || { echo "Function deployment failed" >&2; exit 1; }
 
 log "Done"
 echo "App: $WEB_URL"

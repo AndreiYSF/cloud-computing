@@ -70,6 +70,44 @@ module serviceBus 'modules/servicebus.bicep' = {
   }
 }
 
+module storage 'modules/storage.bicep' = {
+  name: 'storage'
+  params: {
+    location: location
+    name: 'st${prefix}${suffix}'
+    appPrincipalId: identity.outputs.principalId
+  }
+}
+
+module communication 'modules/communication.bicep' = {
+  name: 'communication'
+  params: {
+    prefix: prefix
+    suffix: suffix
+    keyVaultName: keyVault.outputs.name
+  }
+}
+
+module functionApp 'modules/function.bicep' = {
+  name: 'function'
+  params: {
+    location: location
+    prefix: prefix
+    name: 'func-${prefix}-${suffix}'
+    identityId: identity.outputs.id
+    identityClientId: identity.outputs.clientId
+    storageAccountName: storage.outputs.name
+    storageBlobEndpoint: storage.outputs.blobEndpoint
+    deploymentsContainer: storage.outputs.deploymentsContainer
+    serviceBusNamespace: serviceBus.outputs.fullyQualifiedNamespace
+    serviceBusQueue: serviceBus.outputs.queueName
+    keyVaultName: keyVault.outputs.name
+    acsSecretName: communication.outputs.connectionSecretName
+    emailSender: communication.outputs.senderAddress
+    appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+  }
+}
+
 module appService 'modules/appservice.bicep' = {
   name: 'appservice'
   params: {
@@ -99,3 +137,5 @@ output identityName string = identity.outputs.name
 output webAppName string = appService.outputs.name
 output webAppUrl string = appService.outputs.url
 output identityPrincipalId string = identity.outputs.principalId
+output functionAppName string = functionApp.outputs.name
+output serviceBusNamespaceName string = serviceBus.outputs.namespaceName
