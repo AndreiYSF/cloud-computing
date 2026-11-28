@@ -36,18 +36,13 @@ resource database 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
   parent: server
   name: databaseName
   location: location
+  // Basic (5 DTU) is the cheapest tier with predictable cost (~5$/month, billed hourly).
+  // The free serverless offer is not available in the regions where App Service has capacity.
   sku: {
-    name: 'GP_S_Gen5'
-    tier: 'GeneralPurpose'
-    family: 'Gen5'
-    capacity: 2
+    name: 'Basic'
+    tier: 'Basic'
   }
   properties: {
-    // Azure SQL free offer: 100k vCore-seconds/month, pauses instead of billing
-    useFreeLimit: true
-    freeLimitExhaustionBehavior: 'AutoPause'
-    autoPauseDelay: 60
-    minCapacity: json('0.5')
     requestedBackupStorageRedundancy: 'Local'
   }
 }
