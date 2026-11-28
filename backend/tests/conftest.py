@@ -63,3 +63,13 @@ def member(admin, register):
 @pytest.fixture
 def other_member(admin, register):
     return register("bogdan@example.com", "Bogdan")
+
+
+@pytest.fixture
+def notifier(client):
+    """In-memory notifier wired into the app, to assert on published messages."""
+    from app.services.notifications import LoggingNotifier, get_notifier
+
+    fake = LoggingNotifier()
+    client.app.dependency_overrides[get_notifier] = lambda: fake
+    return fake

@@ -61,6 +61,15 @@ module sql 'modules/sql.bicep' = {
   }
 }
 
+module serviceBus 'modules/servicebus.bicep' = {
+  name: 'servicebus'
+  params: {
+    location: location
+    name: 'sb-${prefix}-${suffix}'
+    appPrincipalId: identity.outputs.principalId
+  }
+}
+
 module appService 'modules/appservice.bicep' = {
   name: 'appservice'
   params: {
@@ -74,6 +83,10 @@ module appService 'modules/appservice.bicep' = {
     sqlServerFqdn: sql.outputs.serverFqdn
     sqlDatabaseName: sql.outputs.databaseName
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    extraAppSettings: {
+      SERVICEBUS_NAMESPACE: serviceBus.outputs.fullyQualifiedNamespace
+      SERVICEBUS_QUEUE: serviceBus.outputs.queueName
+    }
   }
 }
 

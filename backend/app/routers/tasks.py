@@ -12,6 +12,8 @@ from app.deps import (
 )
 from app.models import Project, Task, User
 from app.schemas import PriorityName, StatusName, TaskCreate, TaskOut, TaskUpdate
+from app.services.notifications import Notifier, get_notifier
+from app.services.task_events import TaskSnapshot, on_task_saved
 
 router = APIRouter(tags=["tasks"])
 
@@ -53,6 +55,7 @@ def create_task(
     project: Project = Depends(get_accessible_project),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    notifier: Notifier = Depends(get_notifier),
 ) -> Task:
     _check_assignee(db, project.id, body.assignee_id)
     task = Task(
@@ -67,6 +70,7 @@ def create_task(
     db.add(task)
     db.commit()
     db.refresh(task)
+    on_task_saved(task, TaskSnapshot.of(None), notifier)
     return task
 
 
@@ -81,6 +85,7 @@ def update_task(
     task: Task = Depends(get_accessible_task),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    notifier: Notifier = Depends(get_notifier),
 ) -> Task:
     changes = body.model_dump(exclude_unset=True)
     if not user.is_admin:
@@ -101,10 +106,12 @@ def update_task(
     if "title" in changes:
         changes["title"] = changes["title"].strip()
 
+    before = TaskSnapshot.of(task)
     for field, value in changes.items():
         setattr(task, field, value)
     db.commit()
     db.refresh(task)
+    on_task_saved(task, before, notifier)
     return task
 
 
