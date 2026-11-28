@@ -93,3 +93,43 @@ class ProjectOut(ORMModel):
     description: str | None
     created_by: int
     created_at: UtcDatetime
+
+
+# ---------- tasks ----------
+
+
+class UserBrief(ORMModel):
+    id: int
+    display_name: str
+    email: str
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+    priority: PriorityName = "medium"
+    deadline: UtcDatetime | None = None
+    assignee_id: int | None = None
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+    status: StatusName | None = None
+    priority: PriorityName | None = None
+    deadline: UtcDatetime | None = None
+    assignee_id: int | None = None
+
+
+class TaskOut(ORMModel):
+    id: int
+    project_id: int
+    title: str
+    description: str | None
+    status: StatusName
+    priority: PriorityName
+    deadline: UtcDatetime | None
+    assignee: UserBrief | None
+    created_by: int
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
