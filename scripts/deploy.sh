@@ -12,6 +12,7 @@ log() { printf '\n==> %s\n' "$*"; }
 log "Checking Azure login"
 az account show --query "{subscription:name, user:user.name}" -o table
 DEPLOYER_ID="$(az ad signed-in-user show --query id -o tsv)"
+DEPLOYER_LOGIN="$(az ad signed-in-user show --query userPrincipalName -o tsv)"
 
 log "Creating resource group $RG in $LOCATION"
 az group create --name "$RG" --location "$LOCATION" -o none
@@ -22,7 +23,7 @@ az deployment group create \
   --name main \
   --template-file "$ROOT/infra/main.bicep" \
   --parameters "$ROOT/infra/main.bicepparam" \
-  --parameters deployerObjectId="$DEPLOYER_ID" \
+  --parameters deployerObjectId="$DEPLOYER_ID" deployerLogin="$DEPLOYER_LOGIN" \
   -o none
 
 out() { az deployment group show -g "$RG" -n main --query "properties.outputs.$1.value" -o tsv; }
