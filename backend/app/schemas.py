@@ -72,3 +72,24 @@ class TokenResponse(BaseModel):
 
 class UserRoleUpdate(BaseModel):
     role: RoleName
+
+
+# ---------- projects ----------
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+class ProjectOut(ORMModel):
+    id: int
+    name: str
+    description: str | None
+    created_by: int
+    created_at: UtcDatetime
