@@ -133,3 +133,26 @@ class TaskOut(ORMModel):
     created_by: int
     created_at: UtcDatetime
     updated_at: UtcDatetime
+
+
+# ---------- comments ----------
+
+
+class CommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("body")
+    @classmethod
+    def strip_body(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Comment cannot be empty")
+        return value
+
+
+class CommentOut(ORMModel):
+    id: int
+    task_id: int
+    author: UserBrief
+    body: str
+    created_at: UtcDatetime
