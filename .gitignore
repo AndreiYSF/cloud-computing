@@ -25,3 +25,8 @@ local.settings.json
 .azure/
 .python_packages/
 infra/*.json
+
+# Local data
+*.db
+backend/uploads/
+backend/static/
